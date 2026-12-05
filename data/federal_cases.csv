@@ -1,0 +1,21 @@
+case_id,filed_date,case_type,status,district,filing_party,amount_claimed,resolution_days
+CASE-001,2024-01-15,Civil,Closed,TX-Southern,Smith Corp,150000.00,45
+CASE-002,2024-01-22,Criminal,Open,TX-Northern,,
+CASE-003,2024-02-03,Administrative,Closed,TX-Eastern,Jones LLC,75000.00,30
+CASE-004,2024-02-14,Civil,Pending,TX-Western,Acme Industries,500000.00,
+CASE-005,2024-02-28,Criminal,Closed,TX-Southern,,120
+CASE-006,2024-03-05,Civil,Open,TX-Northern,Green Energy Co,250000.00,
+CASE-007,2024-03-12,Administrative,Closed,TX-Eastern,Rivera Holdings,30000.00,15
+CASE-008,2024-03-19,Civil,Pending,TX-Western,BlueWave LLC,890000.00,
+CASE-009,2024-04-01,Criminal,Open,TX-Southern,,
+CASE-010,2024-04-10,Civil,Closed,TX-Northern,Patel Group,200000.00,60
+CASE-011,2024-04-15,Administrative,Open,TX-Eastern,Morrison Inc,,
+CASE-012,2024-04-22,Civil,Closed,TX-Western,Summit Partners,1200000.00,90
+CASE-013,2024-05-03,Criminal,Pending,TX-Southern,,
+CASE-014,2024-05-14,Civil,Open,TX-Northern,Coastal Logistics,340000.00,
+CASE-015,2024-05-20,Administrative,Closed,TX-Eastern,DataFlow Corp,55000.00,25
+CASE-016,2024-06-01,Civil,Closed,TX-Western,Harris & Sons,780000.00,75
+CASE-017,2024-06-10,Criminal,Open,TX-Southern,,
+CASE-018,2024-06-18,Civil,Pending,TX-Northern,Nexus Ventures,620000.00,
+CASE-019,2024-07-02,Administrative,Closed,TX-Eastern,Sterling Co,42000.00,20
+CASE-020,2024-07-15,Civil,Open,TX-Western,Pacific Rim LLC,950000.00,

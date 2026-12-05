@@ -1,0 +1,117 @@
+version: '3.8'
+
+# Local Airflow setup using LocalExecutor + PostgreSQL.
+# No Redis/Celery needed — simpler for learning.
+#
+# Usage:
+#   cp .env.example .env        # fill in your values
+#   docker compose up airflow-init
+#   docker compose up -d
+#   open http://localhost:8080  # admin / admin
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.9.3
+  environment:
+    &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ''
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: 'true'
+
+    # AWS connection via environment (picked up by boto3 inside operators)
+    AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-1}
+    AWS_PROFILE: ${AWS_PROFILE:-default}
+
+    # Airflow connection strings — Airflow reads AIRFLOW_CONN_<CONN_ID>
+    # Format: <conn-type>://<login>:<password>@<host>?<extras-as-querystring>
+    AIRFLOW_CONN_AWS_DEFAULT: >-
+      aws://?region_name=${AWS_REGION:-us-east-1}
+
+    AIRFLOW_CONN_SNOWFLAKE_DEFAULT: >-
+      snowflake://${SNOWFLAKE_USER}:${SNOWFLAKE_PASSWORD}@${SNOWFLAKE_ACCOUNT}/?
+      warehouse=${SNOWFLAKE_WAREHOUSE:-poc_wh}&
+      database=${SNOWFLAKE_DATABASE:-poc_db}&
+      schema=${SNOWFLAKE_SCHEMA:-cases}&
+      role=${SNOWFLAKE_ROLE:-pipeline_writer}
+
+    # Pipeline config passed as Airflow Variables (or override per DAG run)
+    AIRFLOW_VAR_RAW_BUCKET: ${TF_VAR_project_prefix}-raw-data
+    AIRFLOW_VAR_PROCESSED_BUCKET: ${TF_VAR_project_prefix}-processed-data
+    AIRFLOW_VAR_GLUE_SCRIPTS_BUCKET: ${TF_VAR_project_prefix}-glue-scripts
+    AIRFLOW_VAR_ATHENA_RESULTS_BUCKET: ${TF_VAR_project_prefix}-athena-results
+    AIRFLOW_VAR_GLUE_JOB_NAME: ${TF_VAR_project_prefix}-cases-etl
+    AIRFLOW_VAR_GLUE_CRAWLER_NAME: ${TF_VAR_project_prefix}-crawler
+    AIRFLOW_VAR_ATHENA_WORKGROUP: ${TF_VAR_project_prefix}-workgroup
+
+    _PIP_ADDITIONAL_REQUIREMENTS: >-
+      apache-airflow-providers-amazon==8.22.0
+      apache-airflow-providers-snowflake==5.3.1
+      boto3
+
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./airflow/logs:/opt/airflow/logs
+    - ./airflow/plugins:/opt/airflow/plugins
+    - ./glue:/opt/airflow/glue            # so DAG can upload the script
+    - ./data:/opt/airflow/data            # so DAG can upload sample data
+    - ~/.aws:/home/airflow/.aws:ro        # mount local AWS credentials (read-only)
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/logs /opt/airflow/plugins
+        airflow db migrate
+        airflow users create \
+          --username admin \
+          --password admin \
+          --firstname Admin \
+          --lastname User \
+          --role Admin \
+          --email admin@example.com
+        echo "Airflow initialized. Visit http://localhost:8080 — admin / admin"
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
