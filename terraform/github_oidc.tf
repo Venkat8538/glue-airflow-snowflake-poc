@@ -31,12 +31,16 @@ resource "aws_iam_role" "github_actions" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = {
         StringEquals = {
-          # Only allow tokens issued for this specific repo
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
         }
+        # Multiple values = OR logic. Covers push to main, PRs, and both
+        # username casings (GitHub usernames are case-insensitive in URLs
+        # but the OIDC sub claim uses the exact stored casing).
         StringLike = {
-          # Restrict to main branch deploys and PRs on this repo only
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:*"
+          "token.actions.githubusercontent.com:sub" = [
+            "repo:Venkat8538/glue-airflow-snowflake-poc:*",
+            "repo:venkat8538/glue-airflow-snowflake-poc:*"
+          ]
         }
       }
     }]
