@@ -37,10 +37,10 @@ resource "aws_iam_role" "github_actions" {
         # username casings (GitHub usernames are case-insensitive in URLs
         # but the OIDC sub claim uses the exact stored casing).
         StringLike = {
-          "token.actions.githubusercontent.com:sub" = [
-            "repo:Venkat8538/glue-airflow-snowflake-poc:*",
-            "repo:venkat8538/glue-airflow-snowflake-poc:*"
-          ]
+          # GitHub includes numeric user ID (@42582457) and repo ID (@1485386472)
+          # in the sub claim when OIDC subject customization is enabled.
+          # Pattern covers both branches and PRs on this exact repo.
+          "token.actions.githubusercontent.com:sub" = "repo:Venkat8538@42582457/glue-airflow-snowflake-poc@1485386472:*"
         }
       }
     }]
