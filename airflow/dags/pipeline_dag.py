@@ -1,7 +1,7 @@
 """
-DAG: federal_cases_pipeline
------------------------------
-Orchestrates the full data pipeline:
+DAG: tax_filings_pipeline
+--------------------------
+Orchestrates the full IRS tax filing data pipeline:
 
   upload_data_to_s3
   upload_glue_script
@@ -49,7 +49,7 @@ ATHENA_WORKGROUP      = Variable.get("ATHENA_WORKGROUP")
 AWS_CONN_ID       = "aws_default"
 SNOWFLAKE_CONN_ID = "snowflake_default"
 
-LOCAL_DATA_PATH   = "/opt/airflow/data/federal_cases.csv"
+LOCAL_DATA_PATH   = "/opt/airflow/data/tax_filings.csv"
 LOCAL_SCRIPT_PATH = "/opt/airflow/glue/etl_job.py"
 
 # ─── Default Args ─────────────────────────────────────────────────────────────
@@ -72,13 +72,13 @@ def upload_file_to_s3(local_path: str, bucket: str, s3_key: str, aws_conn_id: st
 # ─── DAG ──────────────────────────────────────────────────────────────────────
 
 with DAG(
-    dag_id="federal_cases_pipeline",
-    description="S3 → Glue ETL → Athena validation → Snowflake load",
+    dag_id="tax_filings_pipeline",
+    description="S3 → Glue ETL → Athena validation → Snowflake load (IRS tax filings)",
     start_date=datetime(2024, 1, 1),
     schedule_interval="@daily",
     catchup=False,
     default_args=default_args,
-    tags=["poc", "glue", "snowflake", "athena"],
+    tags=["poc", "glue", "snowflake", "athena", "irs"],
 ) as dag:
 
     # 1. Upload raw CSV to S3 raw bucket
@@ -88,7 +88,7 @@ with DAG(
         op_kwargs={
             "local_path": LOCAL_DATA_PATH,
             "bucket": RAW_BUCKET,
-            "s3_key": "cases/federal_cases.csv",
+            "s3_key": "filings/tax_filings.csv",
             "aws_conn_id": AWS_CONN_ID,
         },
     )
@@ -112,10 +112,10 @@ with DAG(
         aws_conn_id=AWS_CONN_ID,
         wait_for_completion=False,
         script_args={
-            "--RAW_BUCKET": RAW_BUCKET,
+            "--RAW_BUCKET":       RAW_BUCKET,
             "--PROCESSED_BUCKET": PROCESSED_BUCKET,
-            "--INPUT_KEY": "cases/federal_cases.csv",
-            "--OUTPUT_PREFIX": "cases/",
+            "--INPUT_KEY":        "filings/tax_filings.csv",
+            "--OUTPUT_PREFIX":    "filings/",
         },
     )
 
@@ -149,8 +149,8 @@ with DAG(
     # 7. Data quality gate — Athena must return rows before we load Snowflake
     validate_count = AthenaOperator(
         task_id="validate_row_count",
-        query="SELECT COUNT(*) AS total FROM cases WHERE filed_date IS NOT NULL",
-        database="{{ var.value.GLUE_JOB_NAME | replace('-cases-etl','') | replace('-','_') }}_db",
+        query="SELECT COUNT(*) AS total FROM filings WHERE filing_date IS NOT NULL",
+        database="venkat_poc_db",
         output_location=f"s3://{ATHENA_RESULTS_BUCKET}/validation/",
         workgroup=ATHENA_WORKGROUP,
         aws_conn_id=AWS_CONN_ID,
@@ -169,27 +169,31 @@ with DAG(
         task_id="load_to_snowflake",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
         sql="""
-            TRUNCATE TABLE poc_db.cases.federal_cases;
+            TRUNCATE TABLE poc_db.cases.tax_filings;
 
-            COPY INTO poc_db.cases.federal_cases (
-                case_id, filed_date, case_type, status, district,
-                filing_party, amount_claimed, resolution_days,
-                filed_year, filed_month, filed_quarter, is_resolved
+            COPY INTO poc_db.cases.tax_filings (
+                taxpayer_id, filing_date, filing_type, status, state,
+                taxpayer_name, tax_amount, refund_amount, penalty_amount,
+                processing_days, tax_year, filing_year, filing_month,
+                filing_quarter, is_processed
             )
             FROM (
                 SELECT
-                    $1:case_id::VARCHAR,
-                    $1:filed_date::DATE,
-                    $1:case_type::VARCHAR,
+                    $1:taxpayer_id::VARCHAR,
+                    $1:filing_date::DATE,
+                    $1:filing_type::VARCHAR,
                     $1:status::VARCHAR,
-                    $1:district::VARCHAR,
-                    $1:filing_party::VARCHAR,
-                    $1:amount_claimed::NUMBER(15,2),
-                    $1:resolution_days::INTEGER,
-                    $1:filed_year::INTEGER,
-                    $1:filed_month::INTEGER,
-                    $1:filed_quarter::INTEGER,
-                    $1:is_resolved::BOOLEAN
+                    $1:state::VARCHAR,
+                    $1:taxpayer_name::VARCHAR,
+                    $1:tax_amount::NUMBER(15,2),
+                    $1:refund_amount::NUMBER(15,2),
+                    $1:penalty_amount::NUMBER(15,2),
+                    $1:processing_days::INTEGER,
+                    $1:tax_year::INTEGER,
+                    $1:filing_year::INTEGER,
+                    $1:filing_month::INTEGER,
+                    $1:filing_quarter::INTEGER,
+                    $1:is_processed::BOOLEAN
                 FROM @poc_db.cases.s3_stage
             )
             FILE_FORMAT = (TYPE = PARQUET)
@@ -197,17 +201,18 @@ with DAG(
         """,
     )
 
-    # 9. Confirm rows landed — if this returns 0 the task can be extended to raise an error
+    # 9. Confirm rows landed in Snowflake
     verify_load = SnowflakeOperator(
         task_id="verify_snowflake_load",
         snowflake_conn_id=SNOWFLAKE_CONN_ID,
         sql="""
             SELECT
-                COUNT(*)            AS total_rows,
-                MIN(filed_date)     AS earliest,
-                MAX(filed_date)     AS latest,
-                SUM(amount_claimed) AS total_amount
-            FROM poc_db.cases.federal_cases;
+                COUNT(*)           AS total_rows,
+                MIN(filing_date)   AS earliest,
+                MAX(filing_date)   AS latest,
+                SUM(tax_amount)    AS total_tax_amount,
+                SUM(refund_amount) AS total_refunds
+            FROM poc_db.cases.tax_filings;
         """,
     )
 

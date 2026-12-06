@@ -93,10 +93,10 @@ tf-destroy:
 
 .PHONY: upload-data
 upload-data:
-	aws s3 cp data/federal_cases.csv \
-	  s3://$(PREFIX)-raw-data/cases/federal_cases.csv \
+	aws s3 cp data/tax_filings.csv \
+	  s3://$(PREFIX)-raw-data/filings/tax_filings.csv \
 	  --region $(AWS_REGION)
-	@echo "Uploaded → s3://$(PREFIX)-raw-data/cases/federal_cases.csv"
+	@echo "Uploaded → s3://$(PREFIX)-raw-data/filings/tax_filings.csv"
 
 .PHONY: upload-script
 upload-script:

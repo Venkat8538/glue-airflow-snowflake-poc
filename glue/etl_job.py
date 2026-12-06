@@ -1,5 +1,5 @@
 """
-AWS Glue ETL Job — federal_cases CSV → Parquet
+AWS Glue ETL Job — tax_filings CSV → Parquet
 Reads raw CSV from S3, cleans and enriches, writes partitioned Parquet.
 """
 import sys
@@ -36,30 +36,38 @@ df = spark.read.option("header", "true").csv(raw_path)
 df = (
     df
     # Cast numeric columns
-    .withColumn("amount_claimed", F.col("amount_claimed").cast(DoubleType()))
-    .withColumn("resolution_days", F.col("resolution_days").cast(IntegerType()))
+    .withColumn("tax_amount",      F.col("tax_amount").cast(DoubleType()))
+    .withColumn("refund_amount",   F.col("refund_amount").cast(DoubleType()))
+    .withColumn("penalty_amount",  F.col("penalty_amount").cast(DoubleType()))
+    .withColumn("processing_days", F.col("processing_days").cast(IntegerType()))
+    .withColumn("tax_year",        F.col("tax_year").cast(IntegerType()))
 
-    # Parse and enrich dates
-    .withColumn("filed_date", F.to_date("filed_date", "yyyy-MM-dd"))
-    .withColumn("filed_year", F.year("filed_date"))
-    .withColumn("filed_month", F.month("filed_date"))
-    .withColumn("filed_quarter", F.quarter("filed_date"))
+    # Parse and enrich filing date
+    .withColumn("filing_date",    F.to_date("filing_date", "yyyy-MM-dd"))
+    .withColumn("filing_year",    F.year("filing_date"))
+    .withColumn("filing_month",   F.month("filing_date"))
+    .withColumn("filing_quarter", F.quarter("filing_date"))
 
-    # Derive case resolution flag
-    .withColumn("is_resolved", F.col("status").isin("Closed").cast("boolean"))
+    # Derive processing flag: Accepted = fully processed
+    .withColumn("is_processed", F.col("status").isin("Accepted").cast("boolean"))
 
-    # Null-safe amount: default 0 for criminal cases with no claim
+    # Null-safe amounts: default 0.0 when not applicable
     .withColumn(
-        "amount_claimed",
-        F.when(F.col("amount_claimed").isNull(), F.lit(0.0))
-         .otherwise(F.col("amount_claimed"))
+        "refund_amount",
+        F.when(F.col("refund_amount").isNull(), F.lit(0.0))
+         .otherwise(F.col("refund_amount"))
+    )
+    .withColumn(
+        "penalty_amount",
+        F.when(F.col("penalty_amount").isNull(), F.lit(0.0))
+         .otherwise(F.col("penalty_amount"))
     )
 
-    # Normalize district to upper
-    .withColumn("district", F.upper(F.col("district")))
+    # Normalize state to uppercase
+    .withColumn("state", F.upper(F.col("state")))
 
-    # Drop rows missing case_id or filed_date (data quality gate)
-    .filter(F.col("case_id").isNotNull() & F.col("filed_date").isNotNull())
+    # Drop rows missing taxpayer_id or filing_date (data quality gate)
+    .filter(F.col("taxpayer_id").isNotNull() & F.col("filing_date").isNotNull())
 )
 
 # ─── Load ─────────────────────────────────────────────────────────────────────
@@ -69,7 +77,7 @@ output_path = f"s3://{args['PROCESSED_BUCKET']}/{args['OUTPUT_PREFIX']}"
 (
     df.write
     .mode("overwrite")
-    .partitionBy("filed_year", "case_type")
+    .partitionBy("tax_year", "filing_type")
     .parquet(output_path)
 )
 

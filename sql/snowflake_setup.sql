@@ -16,19 +16,22 @@ CREATE SCHEMA  IF NOT EXISTS poc_db.cases;
 
 -- ── BLOCK 2: Destination Table ───────────────────────────────────────────────
 
-CREATE OR REPLACE TABLE poc_db.cases.federal_cases (
-    case_id          VARCHAR(20)  NOT NULL,
-    filed_date       DATE,
-    case_type        VARCHAR(50),
+CREATE OR REPLACE TABLE poc_db.cases.tax_filings (
+    taxpayer_id      VARCHAR(20)  NOT NULL,
+    filing_date      DATE,
+    filing_type      VARCHAR(50),
     status           VARCHAR(20),
-    district         VARCHAR(50),
-    filing_party     VARCHAR(100),
-    amount_claimed   NUMBER(15, 2),
-    resolution_days  INTEGER,
-    filed_year       INTEGER,
-    filed_month      INTEGER,
-    filed_quarter    INTEGER,
-    is_resolved      BOOLEAN,
+    state            VARCHAR(5),
+    taxpayer_name    VARCHAR(100),
+    tax_amount       NUMBER(15, 2),
+    refund_amount    NUMBER(15, 2),
+    penalty_amount   NUMBER(15, 2),
+    processing_days  INTEGER,
+    tax_year         INTEGER,
+    filing_year      INTEGER,
+    filing_month     INTEGER,
+    filing_quarter   INTEGER,
+    is_processed     BOOLEAN,
     loaded_at        TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP()
 );
 
@@ -37,19 +40,17 @@ CREATE OR REPLACE TABLE poc_db.cases.federal_cases (
 CREATE ROLE IF NOT EXISTS pipeline_writer;
 CREATE ROLE IF NOT EXISTS analyst_reader;
 
-GRANT USAGE  ON WAREHOUSE poc_wh                           TO ROLE pipeline_writer;
-GRANT USAGE  ON DATABASE  poc_db                           TO ROLE pipeline_writer;
-GRANT USAGE  ON SCHEMA    poc_db.cases                     TO ROLE pipeline_writer;
-GRANT INSERT, UPDATE ON TABLE poc_db.cases.federal_cases   TO ROLE pipeline_writer;
+GRANT USAGE  ON WAREHOUSE poc_wh                        TO ROLE pipeline_writer;
+GRANT USAGE  ON DATABASE  poc_db                        TO ROLE pipeline_writer;
+GRANT USAGE  ON SCHEMA    poc_db.cases                  TO ROLE pipeline_writer;
+GRANT INSERT, UPDATE ON TABLE poc_db.cases.tax_filings  TO ROLE pipeline_writer;
 
-GRANT USAGE  ON WAREHOUSE poc_wh                           TO ROLE analyst_reader;
-GRANT USAGE  ON DATABASE  poc_db                           TO ROLE analyst_reader;
-GRANT USAGE  ON SCHEMA    poc_db.cases                     TO ROLE analyst_reader;
-GRANT SELECT ON TABLE     poc_db.cases.federal_cases       TO ROLE analyst_reader;
+GRANT USAGE  ON WAREHOUSE poc_wh                        TO ROLE analyst_reader;
+GRANT USAGE  ON DATABASE  poc_db                        TO ROLE analyst_reader;
+GRANT USAGE  ON SCHEMA    poc_db.cases                  TO ROLE analyst_reader;
+GRANT SELECT ON TABLE     poc_db.cases.tax_filings      TO ROLE analyst_reader;
 
 -- ── BLOCK 4: Storage Integration ─────────────────────────────────────────────
--- This tells Snowflake WHICH IAM role it will assume to read S3.
--- The role doesn't exist yet — Terraform will create it in the next step.
 
 CREATE OR REPLACE STORAGE INTEGRATION s3_int
   TYPE                      = EXTERNAL_STAGE
@@ -60,43 +61,46 @@ CREATE OR REPLACE STORAGE INTEGRATION s3_int
 
 -- ── BLOCK 5: Get Snowflake's IAM values ──────────────────────────────────────
 -- Run this and COPY the two values:
---   STORAGE_AWS_IAM_USER_ARN  → goes into .env as SNOWFLAKE_IAM_USER_ARN
---   STORAGE_AWS_EXTERNAL_ID   → goes into .env as SNOWFLAKE_EXTERNAL_ID
+--   STORAGE_AWS_IAM_USER_ARN  → goes into .env as TF_VAR_snowflake_iam_user_arn
+--   STORAGE_AWS_EXTERNAL_ID   → goes into .env as TF_VAR_snowflake_external_id
 
 DESC INTEGRATION s3_int;
 
 -- ── BLOCK 6: Create External Stage (run AFTER Terraform apply step B) ────────
--- Only run this after `make tf-apply` succeeds with the real Snowflake values.
 
 CREATE OR REPLACE STAGE poc_db.cases.s3_stage
-  URL             = 's3://venkat-poc-processed-data/cases/'
+  URL                 = 's3://venkat-poc-processed-data/filings/'
   STORAGE_INTEGRATION = s3_int
-  FILE_FORMAT     = (TYPE = PARQUET);
+  FILE_FORMAT         = (TYPE = PARQUET);
 
 -- Test the stage — should list the Parquet partition folders
 LIST @poc_db.cases.s3_stage;
 
 -- ── BLOCK 7: Load data ───────────────────────────────────────────────────────
 
-COPY INTO poc_db.cases.federal_cases (
-    case_id, filed_date, case_type, status, district,
-    filing_party, amount_claimed, resolution_days,
-    filed_year, filed_month, filed_quarter, is_resolved
+COPY INTO poc_db.cases.tax_filings (
+    taxpayer_id, filing_date, filing_type, status, state,
+    taxpayer_name, tax_amount, refund_amount, penalty_amount,
+    processing_days, tax_year, filing_year, filing_month, filing_quarter,
+    is_processed
 )
 FROM (
     SELECT
-        $1:case_id::VARCHAR,
-        $1:filed_date::DATE,
-        $1:case_type::VARCHAR,
+        $1:taxpayer_id::VARCHAR,
+        $1:filing_date::DATE,
+        $1:filing_type::VARCHAR,
         $1:status::VARCHAR,
-        $1:district::VARCHAR,
-        $1:filing_party::VARCHAR,
-        $1:amount_claimed::NUMBER(15,2),
-        $1:resolution_days::INTEGER,
-        $1:filed_year::INTEGER,
-        $1:filed_month::INTEGER,
-        $1:filed_quarter::INTEGER,
-        $1:is_resolved::BOOLEAN
+        $1:state::VARCHAR,
+        $1:taxpayer_name::VARCHAR,
+        $1:tax_amount::NUMBER(15,2),
+        $1:refund_amount::NUMBER(15,2),
+        $1:penalty_amount::NUMBER(15,2),
+        $1:processing_days::INTEGER,
+        $1:tax_year::INTEGER,
+        $1:filing_year::INTEGER,
+        $1:filing_month::INTEGER,
+        $1:filing_quarter::INTEGER,
+        $1:is_processed::BOOLEAN
     FROM @poc_db.cases.s3_stage
 )
 FILE_FORMAT = (TYPE = PARQUET)
@@ -105,8 +109,9 @@ ON_ERROR    = 'CONTINUE';
 -- ── BLOCK 8: Verify ──────────────────────────────────────────────────────────
 
 SELECT
-    COUNT(*)            AS total_rows,
-    MIN(filed_date)     AS earliest,
-    MAX(filed_date)     AS latest,
-    SUM(amount_claimed) AS total_amount
-FROM poc_db.cases.federal_cases;
+    COUNT(*)          AS total_rows,
+    MIN(filing_date)  AS earliest,
+    MAX(filing_date)  AS latest,
+    SUM(tax_amount)   AS total_tax_amount,
+    SUM(refund_amount) AS total_refunds
+FROM poc_db.cases.tax_filings;

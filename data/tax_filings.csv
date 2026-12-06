@@ -1,0 +1,21 @@
+taxpayer_id,filing_date,filing_type,status,state,taxpayer_name,tax_amount,refund_amount,penalty_amount,processing_days,tax_year
+TXP-10001,2024-01-15,Individual,Accepted,TX,John Martinez,15420.00,2340.00,,12,2023
+TXP-10002,2024-01-22,Corporate,Accepted,CA,Acme Tech Solutions LLC,285000.00,,,8,2023
+TXP-10003,2024-02-05,Individual,Under Review,NY,Sarah Chen,42100.00,,,, 2023
+TXP-10004,2024-02-14,Partnership,Accepted,FL,Gulf Coast Partners LP,128500.00,,3200.00,22,2023
+TXP-10005,2024-02-28,Individual,Accepted,TX,Robert Williams,8750.00,1250.00,,10,2023
+TXP-10006,2024-03-10,Corporate,Rejected,IL,Midwest Manufacturing Inc,540000.00,,,5,2023
+TXP-10007,2024-03-15,Individual,Accepted,CA,Emily Rodriguez,31200.00,4100.00,,9,2023
+TXP-10008,2024-03-22,Individual,Amended,TX,David Kim,19800.00,,850.00,18,2023
+TXP-10009,2024-04-01,Corporate,Accepted,NY,Northeast Retail Group,920000.00,,,7,2023
+TXP-10010,2024-04-10,Individual,Accepted,FL,Maria Gonzalez,12300.00,1890.00,,11,2023
+TXP-10011,2024-04-15,Partnership,Under Review,CA,Pacific Ventures LP,215000.00,,,,2023
+TXP-10012,2024-04-22,Individual,Accepted,TX,James Thompson,28900.00,,1200.00,14,2023
+TXP-10013,2024-05-01,Corporate,Accepted,TX,Lone Star Energy Corp,1250000.00,,,6,2023
+TXP-10014,2024-05-15,Individual,Accepted,IL,Lisa Anderson,22500.00,3200.00,,10,2023
+TXP-10015,2024-05-28,Individual,Rejected,NY,Michael Brown,45000.00,,,3,2023
+TXP-10016,2023-02-01,Partnership,Accepted,FL,Sunshine State Associates,175000.00,,,16,2022
+TXP-10017,2023-03-15,Corporate,Accepted,CA,Silicon Valley Dynamics,3200000.00,,,8,2022
+TXP-10018,2023-04-10,Individual,Accepted,TX,Patricia Davis,18100.00,2750.00,,12,2022
+TXP-10019,2024-06-01,Corporate,Amended,NY,Atlantic Financial Services,780000.00,,45000.00,20,2022
+TXP-10020,2024-07-15,Individual,Amended,FL,Christopher Wilson,35600.00,,1800.00,25,2022
