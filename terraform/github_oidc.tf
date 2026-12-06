@@ -98,7 +98,8 @@ resource "aws_iam_role_policy" "github_actions" {
         Effect = "Allow"
         Action = ["athena:CreateWorkGroup", "athena:DeleteWorkGroup",
                   "athena:GetWorkGroup", "athena:UpdateWorkGroup",
-                  "athena:TagResource", "athena:UntagResource"]
+                  "athena:TagResource", "athena:UntagResource",
+                  "athena:ListTagsForResource"]
         Resource = "*"
       }
     ]
