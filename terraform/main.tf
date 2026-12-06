@@ -180,6 +180,59 @@ resource "aws_glue_job" "cases_etl" {
   worker_type       = "G.1X"
 }
 
+# ─── IAM Role for Snowflake → S3 ─────────────────────────────────────────────
+# TWO-STEP PROCESS:
+#   Step A: Run sql/snowflake_setup.sql up to and including DESC INTEGRATION
+#   Step B: Fill in the two variables below, then re-run terraform apply
+
+variable "snowflake_iam_user_arn" {
+  description = "From: DESC INTEGRATION s3_int; → STORAGE_AWS_IAM_USER_ARN"
+  type        = string
+  default     = ""   # fill in after DESC INTEGRATION
+}
+
+variable "snowflake_external_id" {
+  description = "From: DESC INTEGRATION s3_int; → STORAGE_AWS_EXTERNAL_ID"
+  type        = string
+  default     = ""   # fill in after DESC INTEGRATION
+}
+
+resource "aws_iam_role" "snowflake_s3" {
+  count = var.snowflake_iam_user_arn != "" ? 1 : 0
+  name  = "${var.project_prefix}-snowflake-s3-role"
+  tags  = local.tags
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { AWS = var.snowflake_iam_user_arn }
+      Action    = "sts:AssumeRole"
+      Condition = {
+        StringEquals = { "sts:ExternalId" = var.snowflake_external_id }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "snowflake_s3" {
+  count = var.snowflake_iam_user_arn != "" ? 1 : 0
+  name  = "${var.project_prefix}-snowflake-s3-policy"
+  role  = aws_iam_role.snowflake_s3[0].id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:ListBucket"]
+      Resource = [
+        aws_s3_bucket.processed.arn,
+        "${aws_s3_bucket.processed.arn}/*"
+      ]
+    }]
+  })
+}
+
 # ─── Athena Workgroup ─────────────────────────────────────────────────────────
 
 resource "aws_athena_workgroup" "this" {

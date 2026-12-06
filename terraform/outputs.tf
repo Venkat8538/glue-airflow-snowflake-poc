@@ -29,3 +29,8 @@ output "athena_workgroup" {
 output "glue_role_arn" {
   value = aws_iam_role.glue.arn
 }
+
+output "snowflake_role_arn" {
+  value       = var.snowflake_iam_user_arn != "" ? aws_iam_role.snowflake_s3[0].arn : "run terraform apply after filling in snowflake variables"
+  description = "Paste this into Snowflake CREATE STORAGE INTEGRATION"
+}

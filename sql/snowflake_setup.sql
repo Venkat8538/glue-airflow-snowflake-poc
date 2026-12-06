@@ -1,21 +1,23 @@
--- Run once in your Snowflake trial account to set up the destination schema.
--- Uses least-privilege roles aligned with the JD requirements.
+-- ════════════════════════════════════════════════════════════════════════════
+-- Run these blocks ONE AT A TIME in a Snowflake SQL worksheet.
+-- Your account: mrfmymc-pw99934   Your AWS account: 027419661856
+-- ════════════════════════════════════════════════════════════════════════════
 
--- ─── Warehouse & Database ────────────────────────────────────────────────────
+-- ── BLOCK 1: Warehouse, Database, Schema ────────────────────────────────────
 
 CREATE WAREHOUSE IF NOT EXISTS poc_wh
   WAREHOUSE_SIZE = 'X-SMALL'
-  AUTO_SUSPEND = 60          -- suspend after 60s idle (cost control)
-  AUTO_RESUME = TRUE
+  AUTO_SUSPEND   = 60
+  AUTO_RESUME    = TRUE
   INITIALLY_SUSPENDED = TRUE;
 
 CREATE DATABASE IF NOT EXISTS poc_db;
-CREATE SCHEMA IF NOT EXISTS poc_db.cases;
+CREATE SCHEMA  IF NOT EXISTS poc_db.cases;
 
--- ─── Destination Table ───────────────────────────────────────────────────────
+-- ── BLOCK 2: Destination Table ───────────────────────────────────────────────
 
 CREATE OR REPLACE TABLE poc_db.cases.federal_cases (
-    case_id          VARCHAR(20)   NOT NULL,
+    case_id          VARCHAR(20)  NOT NULL,
     filed_date       DATE,
     case_type        VARCHAR(50),
     status           VARCHAR(20),
@@ -30,32 +32,51 @@ CREATE OR REPLACE TABLE poc_db.cases.federal_cases (
     loaded_at        TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP()
 );
 
--- ─── Roles & Least-Privilege Access ──────────────────────────────────────────
+-- ── BLOCK 3: Roles (least-privilege) ─────────────────────────────────────────
 
 CREATE ROLE IF NOT EXISTS pipeline_writer;
 CREATE ROLE IF NOT EXISTS analyst_reader;
 
--- pipeline_writer: insert/update only (used by Airflow/Glue load step)
-GRANT USAGE ON WAREHOUSE poc_wh          TO ROLE pipeline_writer;
-GRANT USAGE ON DATABASE poc_db           TO ROLE pipeline_writer;
-GRANT USAGE ON SCHEMA poc_db.cases       TO ROLE pipeline_writer;
-GRANT INSERT, UPDATE ON TABLE poc_db.cases.federal_cases TO ROLE pipeline_writer;
+GRANT USAGE  ON WAREHOUSE poc_wh                           TO ROLE pipeline_writer;
+GRANT USAGE  ON DATABASE  poc_db                           TO ROLE pipeline_writer;
+GRANT USAGE  ON SCHEMA    poc_db.cases                     TO ROLE pipeline_writer;
+GRANT INSERT, UPDATE ON TABLE poc_db.cases.federal_cases   TO ROLE pipeline_writer;
 
--- analyst_reader: SELECT only
-GRANT USAGE ON WAREHOUSE poc_wh          TO ROLE analyst_reader;
-GRANT USAGE ON DATABASE poc_db           TO ROLE analyst_reader;
-GRANT USAGE ON SCHEMA poc_db.cases       TO ROLE analyst_reader;
-GRANT SELECT ON TABLE poc_db.cases.federal_cases TO ROLE analyst_reader;
+GRANT USAGE  ON WAREHOUSE poc_wh                           TO ROLE analyst_reader;
+GRANT USAGE  ON DATABASE  poc_db                           TO ROLE analyst_reader;
+GRANT USAGE  ON SCHEMA    poc_db.cases                     TO ROLE analyst_reader;
+GRANT SELECT ON TABLE     poc_db.cases.federal_cases       TO ROLE analyst_reader;
 
--- ─── External Stage (S3 → Snowflake via COPY INTO) ───────────────────────────
--- Replace <your_account>, <your_role_arn>, and bucket name before running.
+-- ── BLOCK 4: Storage Integration ─────────────────────────────────────────────
+-- This tells Snowflake WHICH IAM role it will assume to read S3.
+-- The role doesn't exist yet — Terraform will create it in the next step.
+
+CREATE OR REPLACE STORAGE INTEGRATION s3_int
+  TYPE                      = EXTERNAL_STAGE
+  STORAGE_PROVIDER          = 'S3'
+  ENABLED                   = TRUE
+  STORAGE_AWS_ROLE_ARN      = 'arn:aws:iam::027419661856:role/venkat-poc-snowflake-s3-role'
+  STORAGE_ALLOWED_LOCATIONS = ('s3://venkat-poc-processed-data/');
+
+-- ── BLOCK 5: Get Snowflake's IAM values ──────────────────────────────────────
+-- Run this and COPY the two values:
+--   STORAGE_AWS_IAM_USER_ARN  → goes into .env as SNOWFLAKE_IAM_USER_ARN
+--   STORAGE_AWS_EXTERNAL_ID   → goes into .env as SNOWFLAKE_EXTERNAL_ID
+
+DESC INTEGRATION s3_int;
+
+-- ── BLOCK 6: Create External Stage (run AFTER Terraform apply step B) ────────
+-- Only run this after `make tf-apply` succeeds with the real Snowflake values.
 
 CREATE OR REPLACE STAGE poc_db.cases.s3_stage
-  URL = 's3://<project_prefix>-processed-data/cases/'
-  CREDENTIALS = (AWS_ROLE = '<your_glue_role_arn>')
-  FILE_FORMAT = (TYPE = PARQUET);
+  URL             = 's3://venkat-poc-processed-data/cases/'
+  STORAGE_INTEGRATION = s3_int
+  FILE_FORMAT     = (TYPE = PARQUET);
 
--- ─── Load Command (run after Glue job completes) ─────────────────────────────
+-- Test the stage — should list the Parquet partition folders
+LIST @poc_db.cases.s3_stage;
+
+-- ── BLOCK 7: Load data ───────────────────────────────────────────────────────
 
 COPY INTO poc_db.cases.federal_cases (
     case_id, filed_date, case_type, status, district,
@@ -79,8 +100,13 @@ FROM (
     FROM @poc_db.cases.s3_stage
 )
 FILE_FORMAT = (TYPE = PARQUET)
-ON_ERROR = 'CONTINUE';
+ON_ERROR    = 'CONTINUE';
 
--- ─── Verification ────────────────────────────────────────────────────────────
+-- ── BLOCK 8: Verify ──────────────────────────────────────────────────────────
 
-SELECT COUNT(*), MIN(filed_date), MAX(filed_date) FROM poc_db.cases.federal_cases;
+SELECT
+    COUNT(*)            AS total_rows,
+    MIN(filed_date)     AS earliest,
+    MAX(filed_date)     AS latest,
+    SUM(amount_claimed) AS total_amount
+FROM poc_db.cases.federal_cases;

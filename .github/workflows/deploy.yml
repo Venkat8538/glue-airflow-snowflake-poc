@@ -1,0 +1,105 @@
+name: CD — Deploy
+
+# Runs on every push to main (after a PR is merged).
+# Applies infrastructure changes and deploys the Glue script.
+
+on:
+  push:
+    branches: [main]
+
+env:
+  AWS_REGION: us-east-1
+  TF_VAR_project_prefix: ${{ secrets.TF_VAR_PROJECT_PREFIX }}
+
+jobs:
+  deploy-infra:
+    name: Terraform Apply
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region:            ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.3
+
+      - name: Terraform Init
+        run: terraform -chdir=terraform init
+
+      - name: Terraform Apply
+        run: |
+          terraform -chdir=terraform apply -auto-approve \
+            -var="project_prefix=${{ env.TF_VAR_project_prefix }}" \
+            -var="aws_region=${{ env.AWS_REGION }}"
+
+  deploy-glue-script:
+    name: Upload Glue Script
+    runs-on: ubuntu-latest
+    needs: deploy-infra
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region:            ${{ env.AWS_REGION }}
+
+      - name: Upload Glue ETL script to S3
+        run: |
+          aws s3 cp glue/etl_job.py \
+            s3://${{ env.TF_VAR_project_prefix }}-glue-scripts/etl_job.py \
+            --region ${{ env.AWS_REGION }}
+          echo "Deployed glue/etl_job.py → S3"
+
+  deploy-sample-data:
+    name: Upload Sample Data
+    runs-on: ubuntu-latest
+    needs: deploy-infra
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region:            ${{ env.AWS_REGION }}
+
+      - name: Upload sample data to S3 raw bucket
+        run: |
+          aws s3 cp data/federal_cases.csv \
+            s3://${{ env.TF_VAR_project_prefix }}-raw-data/cases/federal_cases.csv \
+            --region ${{ env.AWS_REGION }}
+          echo "Deployed data/federal_cases.csv → S3"
+
+  notify:
+    name: Deployment Summary
+    runs-on: ubuntu-latest
+    needs: [deploy-infra, deploy-glue-script, deploy-sample-data]
+    if: always()
+
+    steps:
+      - name: Print summary
+        run: |
+          echo "=============================="
+          echo "  Deployment Summary"
+          echo "=============================="
+          echo "  Infra:       ${{ needs.deploy-infra.result }}"
+          echo "  Glue script: ${{ needs.deploy-glue-script.result }}"
+          echo "  Sample data: ${{ needs.deploy-sample-data.result }}"
+          echo "=============================="
